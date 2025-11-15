@@ -1,0 +1,13 @@
+*.o
+*.d
+*.log
+*.out
+*.stackdump
+*~
+basic
+create
+main
+fcfs
+kill
+exit
+yield
