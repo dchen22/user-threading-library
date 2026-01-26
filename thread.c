@@ -31,6 +31,8 @@ void free_thread(struct thread * t);
 int free_thread_id(struct thread *thread_ptr);
 void increase_thread_count();
 void decrease_thread_count();
+static bool is_thread_waiting_on(struct thread *waiter, struct thread *target, bool *visited);
+static bool would_sleep_cause_deadlock(struct thread *current, fifo_queue_t *queue);
 
 /**************************************************************************
  * Cooperative threads: Refer to ut369.h and this file for the detailed 
@@ -588,6 +590,85 @@ Tid thread_wait(Tid tid, int *exit_code) {
 	// return tid;
 }
 
+/* Check if 'waiter' thread is waiting on 'target' thread (directly or indirectly).
+ * Uses visited array to prevent infinite loops in circular dependency detection.
+ */
+static bool is_thread_waiting_on(struct thread *waiter, struct thread *target, bool *visited) {
+	if (waiter == NULL || target == NULL) {
+		return false;
+	}
+
+	// Prevent infinite loops
+	if (visited[waiter->id]) {
+		return false;
+	}
+	visited[waiter->id] = true;
+
+	// If waiter is not sleeping, it's not waiting on anything
+	if (waiter->state != STATE_SLEEPING || waiter->sleepingQueue == NULL) {
+		return false;
+	}
+
+	fifo_queue_t *queue = waiter->sleepingQueue;
+
+	// Check if waiter is directly waiting on target's waiters queue (thread_wait case)
+	if (queue == target->waiters) {
+		return true;
+	}
+
+	// Check if the queue has an owner
+	struct thread *queue_owner = (struct thread *)queue_get_owner(queue);
+	if (queue_owner != NULL && queue_owner != waiter) {
+		// If the queue owner is the target, then waiter is waiting on target (via lock ownership)
+		if (queue_owner == target) {
+			return true;
+		}
+		// Recursively check if the queue owner is waiting on target
+		if (is_thread_waiting_on(queue_owner, target, visited)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* Check if sleeping on the given queue would cause a deadlock.
+ * A deadlock occurs if the queue owner (or any thread in its dependency chain)
+ * is waiting on the current thread.
+ */
+static bool would_sleep_cause_deadlock(struct thread *current, fifo_queue_t *queue) {
+	if (queue == NULL || current == NULL) {
+		return false;
+	}
+
+	// Check if this queue is owned by a thread
+	struct thread *queue_owner = (struct thread *)queue_get_owner(queue);
+	if (queue_owner == NULL) {
+		// No owner means no deadlock via ownership chain
+		// But we should still check if this is a thread's waiters queue
+		// and if that thread is waiting on us
+		for (int i = 0; i < THREAD_MAX_THREADS; i++) {
+			if (thread_storage[i] != NULL && thread_storage[i]->waiters == queue) {
+				struct thread *target = thread_storage[i];
+				bool visited[THREAD_MAX_THREADS] = {false};
+				if (is_thread_waiting_on(target, current, visited)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	// If the queue owner is the current thread, that's a deadlock
+	if (queue_owner == current) {
+		return true;
+	}
+
+	// Check if the queue owner (or any thread in its dependency chain) is waiting on current thread
+	bool visited[THREAD_MAX_THREADS] = {false};
+	return is_thread_waiting_on(queue_owner, current, visited);
+}
+
 Tid thread_sleep(fifo_queue_t *queue) {
 	// turn off interrupts
 	int enabled = interrupt_off();
@@ -602,18 +683,20 @@ Tid thread_sleep(fifo_queue_t *queue) {
 
 	struct thread *yielding_thread = thread_get(thread_id()); 
 	assert(yielding_thread != NULL);
+
+	// Check for deadlock before attempting to sleep
+	if (would_sleep_cause_deadlock(yielding_thread, queue)) {
+		// reset interrupt state
+		interrupt_set(enabled);
+		return THREAD_DEADLOCK;
+	}
+
 	struct thread *next_thread = scheduler->dequeue();	// grab next thread
 
 	if (next_thread == NULL) {
 		// reset interrupt state
 		interrupt_set(enabled);
 		return THREAD_NONE;
-	}
-
-	if (yielding_thread->id == next_thread->id) {
-		// reset interrupt state
-		interrupt_set(enabled);
-		return THREAD_DEADLOCK; // is this the correct way to handle this?
 	}
 
 

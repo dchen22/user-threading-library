@@ -9,7 +9,7 @@
 
 # debug or release
 CONF := debug
-CFLAGS := -Wall -Wextra -Werror -D_GNU_SOURCE
+CFLAGS := -Wall -Wextra -Werror -D_GNU_SOURCE -D_XOPEN_SOURCE=600
 
 ifeq ($(CONF),debug)
 CFLAGS   += -g -O0 -ggdb3
@@ -35,7 +35,7 @@ realclean: clean
 	rm -rf *~ *.log *.out
 
 $(DEPEND):
-	$(CC) -MM *.c > $(DEPEND)
+	$(CC) -MM -D_GNU_SOURCE -D_XOPEN_SOURCE=600 *.c > $(DEPEND)
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
