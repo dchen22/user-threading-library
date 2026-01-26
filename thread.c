@@ -31,7 +31,7 @@ void free_thread(struct thread * t);
 int free_thread_id(struct thread *thread_ptr);
 void increase_thread_count();
 void decrease_thread_count();
-static bool is_thread_waiting_on(struct thread *waiter, struct thread *target, bool *visited);
+static bool is_thread_waiting_on(struct thread *waiter, struct thread *target);
 static bool would_sleep_cause_deadlock(struct thread *current, fifo_queue_t *queue);
 
 /**************************************************************************
@@ -590,19 +590,13 @@ Tid thread_wait(Tid tid, int *exit_code) {
 	// return tid;
 }
 
-/* Check if 'waiter' thread is waiting on 'target' thread (directly or indirectly).
- * Uses visited array to prevent infinite loops in circular dependency detection.
+/* Check if 'waiter' thread is directly waiting on 'target' thread.
+ * Only checks immediate dependencies (cycles of at most 2 threads).
  */
-static bool is_thread_waiting_on(struct thread *waiter, struct thread *target, bool *visited) {
+static bool is_thread_waiting_on(struct thread *waiter, struct thread *target) {
 	if (waiter == NULL || target == NULL) {
 		return false;
 	}
-
-	// Prevent infinite loops
-	if (visited[waiter->id]) {
-		return false;
-	}
-	visited[waiter->id] = true;
 
 	// If waiter is not sleeping, it's not waiting on anything
 	if (waiter->state != STATE_SLEEPING || waiter->sleepingQueue == NULL) {
@@ -623,18 +617,14 @@ static bool is_thread_waiting_on(struct thread *waiter, struct thread *target, b
 		if (queue_owner == target) {
 			return true;
 		}
-		// Recursively check if the queue owner is waiting on target
-		if (is_thread_waiting_on(queue_owner, target, visited)) {
-			return true;
-		}
 	}
 
 	return false;
 }
 
 /* Check if sleeping on the given queue would cause a deadlock.
- * A deadlock occurs if the queue owner (or any thread in its dependency chain)
- * is waiting on the current thread.
+ * Only detects deadlocks in cycles of at most 2 threads.
+ * A deadlock occurs if the queue owner is directly waiting on the current thread.
  */
 static bool would_sleep_cause_deadlock(struct thread *current, fifo_queue_t *queue) {
 	if (queue == NULL || current == NULL) {
@@ -650,8 +640,7 @@ static bool would_sleep_cause_deadlock(struct thread *current, fifo_queue_t *que
 		for (int i = 0; i < THREAD_MAX_THREADS; i++) {
 			if (thread_storage[i] != NULL && thread_storage[i]->waiters == queue) {
 				struct thread *target = thread_storage[i];
-				bool visited[THREAD_MAX_THREADS] = {false};
-				if (is_thread_waiting_on(target, current, visited)) {
+				if (is_thread_waiting_on(target, current)) {
 					return true;
 				}
 			}
@@ -664,9 +653,8 @@ static bool would_sleep_cause_deadlock(struct thread *current, fifo_queue_t *que
 		return true;
 	}
 
-	// Check if the queue owner (or any thread in its dependency chain) is waiting on current thread
-	bool visited[THREAD_MAX_THREADS] = {false};
-	return is_thread_waiting_on(queue_owner, current, visited);
+	// Check if the queue owner is directly waiting on current thread
+	return is_thread_waiting_on(queue_owner, current);
 }
 
 Tid thread_sleep(fifo_queue_t *queue) {
