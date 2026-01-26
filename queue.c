@@ -14,6 +14,7 @@ struct _fifo_queue {
     int usage;
     node_item_t * front;
     node_item_t * back; 
+    struct thread * queueOwner;
 };
 
 void node_init(node_item_t * node, int id)
@@ -172,4 +173,16 @@ int
 queue_count(fifo_queue_t * queue)
 {
     return queue->usage;
+}
+
+void * queue_get_owner(fifo_queue_t *queue) {
+    assert(queue != NULL);
+
+    return queue->queueOwner;
+}
+
+void queue_set_owner(fifo_queue_t *queue, void * owner) {
+    assert(queue != NULL);
+
+    queue->queueOwner = *((struct thread **) owner); // TODO: why is it recommended to pass in a double pointer to struct thread?
 }

@@ -4,3 +4,4 @@
 *.out
 *.stackdump
 *~
+.depend

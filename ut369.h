@@ -1,9 +1,9 @@
 /*
  * ut369.h
  *
- * Exported header file for UT369, a User-Level Threading Library 
+ * Exported header file for UT369, a User-Level Threading Library
  * designed for CSC369 students.
- * 
+ *
  *  DO NOT CHANGE
  */
 
@@ -30,8 +30,9 @@ enum {
 	THREAD_NONE = -3,
 	THREAD_NOMORE = -4,
 	THREAD_NOMEMORY = -5,
-	THREAD_TODO = -8,		
-	THREAD_KILLED = -9,		
+	THREAD_DEADLOCK = -6,
+	THREAD_TODO = -8,
+	THREAD_KILLED = -9,
 };
 
 /* function type for a new thread's entry point */
@@ -40,136 +41,163 @@ typedef int (* thread_entry_f)(void *);
 struct config {
     const char * sched_name;
     bool preemptive;
+	bool verbose;
 };
 
-/* Initializes the threading system (already implemented in ut369.c)
+/*
+ * Initializes the threading system (already implemented in ut369.c)
  * Must be called before using the threading system.
  */
 void ut369_start(struct config * config);
 
 
-/* Return the thread identifier of the currently running thread. */
+/*
+ * Return the thread identifier of the currently running thread.
+ */
 Tid thread_id(void);
 
-
-/* thread_create should create a thread that will start running the function
- * fn(arg) when first scheduled. Upon success, return the thread identifier.
- * On failure, return the following:
+/*
+ * Create a new thread that is ready to start running the assigned function.
  *
- * THREAD_NOMORE: no more threads can be created.
- * THREAD_NOMEMORY: no more memory available to create a thread stack. 
+ * Parameters:
+ * - fn: A pointer to the function the new thread will execute.
+ * - arg: An argument to be passed to the function `fn`.
+ *
+ * Behaviors:
+ * - The created thread is placed in the ready queue and can be scheduled
+ *   after this function returns.
+ *
+ * Return Values:
+ * - On success: Returns the identifier of the newly created thread.
+ * - On failure: Returns one of the following error codes:
+ *   - THREAD_NOMORE: The system cannot create additional threads because
+ *     the maximum thread limit has been reached.
+ *   - THREAD_NOMEMORY: There is insufficient memory to allocate a stack
+ *     or other resources required for the new thread.
  */
 Tid thread_create(thread_entry_f fn, void *arg);
 
-
-/* thread_exit should ensure that the calling thread does not run after this
- * call, i.e., this function should never return. If there are other threads
- * in the system, one of them should be run. If there are no other threads 
- * (i.e., this is the last thread invoking thread_exit), then the process
- * should call ut369_exit(). The function has no return values.
+/*
+ * Terminate the execution of the calling thread.
  *
- * (A3) Preemptive threads addendum:
- * The exit_code should be copied to a thread that waits for the exiting thread. 
+ * Parameters:
+ * - exit_code: The exit code of the calling thread.
  *
- * The exiting thread's identifier cannot be reused until thread_wait is called
- * on the thread.
+ * Behaviors:
+ * - This function has no return value and permanently stops the execution of
+ *   the calling thread.
+ * - If other threads in the system are active and runnable, one of them should
+ *   be scheduled to run. If no other threads exist (i.e., the calling thread is
+ *   the last active thread), this function should call ut369_exit().
+ * - (A2 only) If other threads are waiting for the exit code of the calling
+ *   thread, i.e., via thread_wait, this thread's exit code must be made
+ *   available to them.
+ * - The identifier of the exiting thread cannot be reused until thread_wait
+ *   is called on it.
  */
 void thread_exit(int exit_code);
 
-
-/* Kill a thread whose identifier is tid. When a thread is killed, it should not
- * run any further. The calling thread continues to execute and receives the
- * result of the call. tid can be the identifier of any available thread.
+/*
+ * Kill the thread specified by the identifier tid.
  *
- * The killed thread's identifier cannot be reused until thread_wait is called
- * on the thread.
+ * Parameters:
+ * - tid: Identifier of the thread to be killed. It must correspond to
+ *        a valid and runnable thread, other than the calling thread.
  *
- * (A3) Preemptive threads addendum:
- * Set exit code of the killed thread to THREAD_KILLED. 
+ * Behaviors:
+ * - A killed thread will cease execution of its assigned function.
+ * - The target thread is scheduled one final time to allow it to exit
+ *   gracefully, upon which, its exit code will be set to THREAD_KILLED.
+ * - If the specified thread is already killed or has exited, this
+ *   function succeeds without any effect.
+ * - The identifier of a killed thread cannot be reused until
+ *   thread_wait is called on that thread (same as thread_exit).
  *
- * Upon success, return the identifier of the thread that was killed. Upon
- * failure, return the following:
- *
- * THREAD_INVALID: identifier tid does not correspond to a valid thread (e.g.,
- * any negative value of tid), the thread is already dead, or it is the 
- * current thread.
+ * Return Values:
+ * - Upon success, returns the identifier of the terminated thread.
+ * - Upon failure, returns one of the following:
+ *   - THREAD_INVALID: The provided tid does not correspond to a valid thread
+ *     (e.g., it is a negative value, does not exist, or refers to the
+ *     calling thread).
  */
 Tid thread_kill(Tid tid);
 
-
-/* thread_yield suspends the calling thread and run the thread with
- * identifier tid. The calling thread is put in the ready queue if it can still be run.
- * tid can be the identifier of any available thread or the following constant:
+/*
+ * Suspend the execution of the calling thread and schedules the thread
+ * identified by tid to run.
  *
- * THREAD_ANY:	   run a thread in the ready queue.
+ * Parameters:
+ * - tid: Identifier of the thread to be scheduled. This can be the identifier
+ *        of any available thread or one of the following constants:
+ *        - THREAD_ANY: Schedule any thread from the ready queue.
  *
- * Upon success, return the identifier of the thread that was switched to when
- * the calling thread yielded. Note that this function will not return to the 
- * calling thread until it runs again later. 
- * Upon failure, the calling thread continues running, and returns the 
- * following:
+ * Behaviors:
+ * - If the calling thread remains runnable, it is placed in the ready queue.
+ * - Upon success, the function switches execution to the specified thread
+ *   or a thread from the ready queue (if tid is THREAD_ANY). The function
+ *   does not return to the calling thread until it is rescheduled later.
+ * - If tid is invalid or no other threads are available to run, the calling
+ *   thread continues execution, and an error code is returned.
  *
- * THREAD_INVALID: identifier tid does not correspond to a valid thread.
- * THREAD_NONE:    no more threads, except the caller, are available to
- *		   		   run. This can only happen in response to a call with 
- *                 tid set to THREAD_ANY.
+ * Return Values:
+ * - On success, returns the identifier of the thread that was switched to.
+ * - On failure, the calling thread continues running and one of the
+ *   following is returned:
+ *   - THREAD_INVALID: tid does not correspond to a valid and runnable thread.
+ *   - THREAD_NONE: No threads, other than the caller, are available to run.
+ *                  This only occurs if tid is THREAD_ANY.
  */
 Tid thread_yield(Tid tid);
 
-
 /**************************************************************************
- * (A3) API functions for preemptive threads only
+ * (A2) API function and type declarations for preemptive threads only
  **************************************************************************/
 
 /* forward declaration of type (defined in queue.c) */
 struct _fifo_queue;
 typedef struct _fifo_queue fifo_queue_t;
 
-/* Suspend the calling thread and run some other thread. The calling thread is
- * put in the wait queue. Caller must disable interrupt before calling this
- * function.
+/*
+ * Block the calling thread until the specified thread terminates, optionally
+ * retrieving the thread's exit status.
  *
- * Upon success, return the identifier of the thread that was switched to when
- * the calling thread was put to sleep. Note that this function will not return
- * to the calling thread until it runs again later. 
- * Upon failure, the calling thread continues running, and returns the 
- * following:
+ * Parameters:
+ * - tid: The identifier of the target thread to wait for.
+ * - exit_code: A pointer to an integer where the exit status of the target
+ *              thread will be stored. If NULL, the exit status is ignored.
  *
- * THREAD_INVALID: queue is invalid, e.g., it is NULL.
- * THREAD_NONE:    no more threads, other than the caller, are available to
- *                 run. 
- */
-Tid thread_sleep(fifo_queue_t *queue);
-
-
-/* Wake up one or more threads that are suspended in the wait queue. These
- * threads are put in the ready queue. The calling thread continues to execute
- * and receives the result of the call. When "all" is 0, then one thread is
- * woken up.  When "all" is 1, all suspended threads are woken up. Wake up
- * threads in FIFO order, i.e., first thread to sleep must be woken up
- * first. The function returns the number of threads that were woken up. It can
- * return zero if there were no suspended threads in the wait queue. 
- */
-int thread_wakeup(fifo_queue_t *queue, int all);
-
-
-/* Suspend the current thread until the target thread (i.e., the thread whose 
- * identifier is tid) exits. If the target thread has already exited, then
- * thread_wait() returns immediately. 
+ * Behaviors:
+ * - On success, suspends the execution of the calling thread until the
+ *   target thread exits. If the target thread has already exited, the
+ *   function returns immediately without blocking.
+ * - If `exit_code` is not NULL, thread_wait() stores the exit status of the
+ *   target thread (i.e., the value supplied to thread_exit) in the location
+ *   pointed to by `exit_code`.
+ * - If tid is invalid or no other threads are available to run, the calling
+ *   thread continues execution, and an error code is returned.
  *
- * If exit_code is not NULL, then thread_wait() copies the exit status of the
- * target thread (i.e., the value that the target thread supplied to 
- * thread_exit) into the location pointed to by exit_code.
- *
- * Upon success, returns 0, and fully free the target thread so that its 
- * identifier can be reused.
- * Upon failure, returns THREAD_INVALID. Failure can occur for the following
- * reasons:
- *      - Identifier tid is not a feasible thread id (e.g., tid < 0 or 
- *        tid >= THREAD_MAX_THREADS) 
- *      - No thread with the identifier tid could be found.
- *      - The identifier tid refers to the calling thread.
- *      - Another thread is already waiting for the thread with identifier tid.
+ * Return Values:
+ * - On success: Returns the tid of the target thread, fully releasing the
+ *   resources associated with the thread and allowing its identifier to be
+ *   reused.
+ * - On failure: The calling thread continues running, and one of the following
+ *   error codes is returned:
+ *   - THREAD_INVALID: one of the following situations occurred:
+ *     - tid is not a valid thread identifier.
+ *     - No thread exists with the specified tid.
+ *     - tid refers to the calling thread.
+ *     - The target thread has already exited AND another thread has already
+ *       waited for it.
+ *   - THREAD_DEADLOCK: a deadlock would occur if the current thread waits
+ *     for the target thread.
+ *   - THREAD_NONE: No other threads, aside from the caller, are available 
+ *     to run.
+ * 
+ * Notes:
+ * - If the target thread has not yet exited, multiple threads can wait
+ *   for it.
+ * - If the target thread has already exited, the calling thread can only
+ *   wait for it if no other thread has waited for it yet.
  */
 int thread_wait(Tid tid, int *exit_code);
 
@@ -177,29 +205,105 @@ int thread_wait(Tid tid, int *exit_code);
 /* forward declaration of type (defined in thread.c) */
 struct lock;
 
-/* Create a blocking lock. Initially, the lock is available. 
- * Associate a wait queue with the lock so that threads that need to acquire 
- * the lock can wait in this queue. 
+/*
+ * Create a blocking lock with First-Come, First-Served (FCFS) fairness.
+ * The lock is initially available.
+ * 
+ * Hints: 
+ * - Read ahead and think about what other member variables are needed
+ *   to implement the full set of features required by A2.
  */
-struct lock *lock_create();
+struct lock *lock_create(void);
 
-
-/* Destroy the lock. Be sure to check that the lock is available when it is
- * being destroyed. 
+/*
+ * Destroy the lock.
+ * 
+ * Behaviors:
+ * - This function shall crash the program with an assertion error if:
+ *   - lock is currently held by a thread.
+ *   - one or more condition variables are currently associated with it.
+ *     (see cv_create for more information)
+ *   - its wait queue is not empty.
  */
 void lock_destroy(struct lock *lock);
 
-
-/* Acquire the lock. Calling threads should be suspended on the lock's wait
- * queue until they can acquire the lock. 
+/*
+ * Acquire the lock. If the lock is unavailable, the calling thread is
+ * placed in the lock's wait queue and suspended until it can acquire the lock.
+ *
+ * Return Values:
+ * - 0 on success.
+ * - THREAD_DEADLOCK: The calling thread cannot be suspended because doing so
+ *   would result in a deadlock.
+ * - THREAD_NONE: No other threads, aside from the caller, are available 
+ *   to run.
  */
-void lock_acquire(struct lock *lock);
+int lock_acquire(struct lock *lock);
 
-
-/* Release the lock. Be sure to check that the lock had been acquired by the
- * calling thread, before it is released. Wakeup all threads that are waiting 
- * to acquire the lock. 
+/*
+ * Release the lock and wakes up one other thread waiting to acquire the 
+ * lock, if any. 
+ * 
+ * Behaviors:
+ * - This function shall crash the program with an assertion error if:
+ *   - lock is not currently held by any thread.
+ *   - the caller is not the lock owner.
 */
 void lock_release(struct lock *lock);
 
-#endif /* _UTHREAD_H_ */
+
+/* forward declaration of type (defined in thread.c) */
+struct cv;
+
+/*
+ * Create a condition variable with First-Come, First-Served (FCFS) fairness.
+ *
+ * Parameters:
+ * - lock: The lock to be associated with the cv. 
+ */
+struct cv *cv_create(struct lock * lock);
+
+/*
+ * Destroy the condition variable and remove its association with the
+ * lock passed to it during cv_create.
+ * 
+ * Behaviours:
+ * - This function shall crash the program with an assertion error if:
+ *   - its wait queue is not empty.
+ */
+void cv_destroy(struct cv *cv);
+
+/*
+ * Suspend the calling thread on the condition variable cv.
+ *
+ * Behaviours:
+ * - Release the associated lock before waiting, and re-acquire it before
+ *   this function returns.
+ * - This function shall crash the program with an assertion error if:
+ *   - its associated lock is not held by the calling thread.
+ * 
+ * Return Values:
+ * - 0 on success.
+ * - THREAD_DEADLOCK: The calling thread cannot be suspended because doing so
+ *   would result in a deadlock.
+ * - THREAD_NONE: No other threads, aside from the caller, are available 
+ *   to run.
+ * 
+ * Notes: 
+ * - You are not required to handle the situation where the calling thread
+ *   never wakes up due to incorrect use of the cv, e.g., lost wakeup.
+ */
+int cv_wait(struct cv *cv);
+
+/*
+ * Wake up one thread that is waiting on the condition variable cv.
+ */
+void cv_signal(struct cv *cv);
+
+/*
+ * Wake up all threads that are waiting on the condition variable cv.
+ */
+void cv_broadcast(struct cv *cv);
+
+
+#endif /* _UT369_H_ */

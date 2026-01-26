@@ -7,19 +7,20 @@
 #include "ut369.h"
 #include "thread.h"
 #include "schedule.h"
+#include "interrupt.h"
 #include <stdlib.h>
 #include <assert.h>
 
-static struct thread ** ready_queue = NULL;
+static struct thread ** prio_queue = NULL;
 static int count = 0;
 
 int 
 rand_init(void)
 {
-    ready_queue = malloc(sizeof(struct thread *)*THREAD_MAX_THREADS);
+    prio_queue = malloc(sizeof(struct thread *)*THREAD_MAX_THREADS);
     count = 0;
     
-    if (ready_queue != NULL) {
+    if (prio_queue != NULL) {
         return 0;
     }
     else {
@@ -30,11 +31,13 @@ rand_init(void)
 int
 rand_enqueue(struct thread * thread)
 {
+    assert(!interrupt_enabled());
+    
     if (count >= THREAD_MAX_THREADS) {
         return THREAD_NOMORE;
     }
 
-    ready_queue[count++] = thread;
+    prio_queue[count++] = thread;
     return 0;
 }
 
@@ -44,15 +47,16 @@ rand_dequeue(void)
     struct thread * ret;
     int i;
 
+    assert(!interrupt_enabled());
     if (count <= 0) {
         return NULL;
     }
 
     i = rand() % count;
-    ret = ready_queue[i];
+    ret = prio_queue[i];
     
     // override rq[i] with last element
-    ready_queue[i] = ready_queue[--count];
+    prio_queue[i] = prio_queue[--count];
 
     return ret;
 }
@@ -63,9 +67,10 @@ rand_remove(Tid tid)
     struct thread * ret = NULL;
     int i;
 
+    assert(!interrupt_enabled());
     for (i = 0; i < count; i++) {
-        if (ready_queue[i]->id == tid) {
-            ret = ready_queue[i];
+        if (prio_queue[i]->id == tid) {
+            ret = prio_queue[i];
             break;
         }
     }
@@ -73,7 +78,7 @@ rand_remove(Tid tid)
     // override rq[i] with last element (if found)
     if (ret != NULL) {  
         assert(count > 0);
-        ready_queue[i] = ready_queue[--count];
+        prio_queue[i] = prio_queue[--count];
     }
 
     return ret;
@@ -82,6 +87,6 @@ rand_remove(Tid tid)
 void
 rand_destroy(void)
 {
-    free(ready_queue);
-    ready_queue = NULL;
+    free(prio_queue);
+    prio_queue = NULL;
 }

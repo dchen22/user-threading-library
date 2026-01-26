@@ -12,40 +12,38 @@
 #include <stdlib.h>
 #include <assert.h>
 
-struct _fifo_queue * queue;
-
 int 
 fcfs_init(void)
 {
-    queue = queue_create(THREAD_MAX_THREADS);
-    if (queue != NULL) {
-        return 0;
-    }
-    else {
-        return THREAD_NOMEMORY;
-    }
+    /* TODO: complete me */
+    return THREAD_TODO;
 }
 
 int
 fcfs_enqueue(struct thread * thread)
 {
-    return queue_push(queue, thread);
+    /* TODO: complete me */
+    (void)thread;
+    return THREAD_TODO;
 }
 
 struct thread *
 fcfs_dequeue(void)
 {
-    return queue_pop(queue);
+    /* TODO: complete me */
+    return NULL;
 }
 
 struct thread *
 fcfs_remove(Tid tid)
 {
-    return queue_remove(queue, tid);
+    /* TODO: complete me */
+    (void)tid;
+    return NULL;
 }
 
 void
 fcfs_destroy(void)
 {
-    queue_destroy(queue);
+    /* TODO: complete me */
 }

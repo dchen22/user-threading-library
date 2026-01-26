@@ -28,11 +28,6 @@ ut369_end(void)
     interrupt_end();
     thread_end();
     scheduler_end();
-#ifdef UT369_MALLOC_CHECK
-	struct mallinfo minfo;
-	minfo = mallinfo();
-	assert(minfo.uordblks == 0);
-#endif
     exit(exit_status);
 }
 
@@ -45,6 +40,11 @@ ut369_start(struct config * config)
     srand(0);
     scheduler_init(config->sched_name);
     thread_init();
+    if (config->preemptive)
+        interrupt_init(config->verbose ? 1 : 0);
+    
+    // make sure interrupt is off before we getcontext
+    assert(!interrupt_enabled());
 
     // save main thread's context so we can exit the system gracefully
     getcontext(&main_context);
@@ -53,13 +53,13 @@ ut369_start(struct config * config)
         ut369_end();
         assert(false);
     }
-    
     called = 1;
-    interrupt_init(config->preemptive); 
+
     // interrupt is enabled from this point forward
+    interrupt_on();
 }
 
-/* Cleans up resources used by the threading system and exits the
+/* Cleans up resources used by this user thread library and exits the
  * process with exit_code. Should be called by thread_exit and not 
  * directly by the library user.
  */
@@ -68,7 +68,7 @@ void ut369_exit(int exit_code)
     assert(!interrupt_enabled());
     exit_status = exit_code;
 
-    // context switch to main thread and run system_end function
+    // context switch to main thread and run ut369_end function
     setcontext(&main_context);
     assert(false);
 }

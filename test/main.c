@@ -15,6 +15,8 @@ thread_ret_ok(Tid ret)
 	return (ret >= 0 ? 1 : 0);
 }
 
+void unintr_printf();
+
 static void grand_finale();
 static int hello(char *msg);
 static int fact(int n);
@@ -34,6 +36,7 @@ main(void)
 	struct config conf = {
 		.preemptive = false,
 		.sched_name = "rand",
+		.verbose = false,
 	};
 
 	/* start the threading system */
@@ -108,8 +111,14 @@ main(void)
 	 */
 	printf("creating  %d threads\n", THREAD_MAX_THREADS - 1);
 	for (ii = 0; ii < THREAD_MAX_THREADS - 1; ii++) {
+		if (ii == 894) {
+			int __ = 0;
+			__--;
+		}
 		child[ii] = thread_create((thread_entry_f)fact, (void *)10);
-		assert(thread_ret_ok(child[ii]));
+		int _ = thread_ret_ok(child[ii]);
+		unintr_printf("ii=%d, ret_ok=%d\n", _);
+		assert(_);
 	}
 	/*
 	 * Now we're out of threads. Next create should fail.
@@ -219,7 +228,7 @@ grand_finale()
 	int ret;
 
 	printf("for my grand finale, I will destroy myself\n");
-	printf("while my talented assistant prints \"a2 test done\"\n");
+	printf("while my talented assistant prints \"a1 test done\"\n");
 	ret = thread_create((thread_entry_f)finale, NULL);
 	assert(thread_ret_ok(ret));
 	thread_exit(0);
@@ -282,6 +291,6 @@ finale()
 	assert(ret == THREAD_NONE);
 	ret = thread_yield(THREAD_ANY);
 	assert(ret == THREAD_NONE);
-	printf("a2 test done\n");
+	printf("a1 test done\n");
 	return 42;
 }
